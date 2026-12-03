@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import * as api from '../api/conversations';
-import type { Conversation, ConversationSummary } from '../types';
+import { listModels } from '../api/models';
+import type { Conversation, ConversationSummary, ModelCatalog } from '../types';
 import { PENDING_TURN_ID, activeConversation, initialState, reducer } from './reducer';
 
 export interface UseChat {
@@ -13,6 +14,11 @@ export interface UseChat {
   loadingConversation: boolean;
   /** The conversation list could not be loaded (backend down, bad key…). */
   listError: string | null;
+  /** Selectable models and their availability; null until loaded. */
+  models: ModelCatalog | null;
+  /** The model the next question will be sent with. */
+  modelId: string | null;
+  setModelId: (id: string) => void;
   send: (question: string) => void;
   stop: () => void;
   retry: (turnId: string) => void;
@@ -20,6 +26,32 @@ export interface UseChat {
   selectConversation: (id: string) => void;
   deleteConversation: (id: string) => void;
   renameConversation: (id: string, title: string) => void;
+}
+
+/** Where the picker's choice is remembered between reloads. */
+const MODEL_STORAGE_KEY = 'supportAssistant.modelId';
+
+/**
+ * The remembered model id, or null.
+ *
+ * Storage can throw (private browsing, blocked site data) and can return a
+ * stale id, so every read is guarded and the result is re-validated against
+ * the catalogue once it arrives.
+ */
+function storedModelIdFromStorage(): string | null {
+  try {
+    return window.localStorage.getItem(MODEL_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberModelId(id: string): void {
+  try {
+    window.localStorage.setItem(MODEL_STORAGE_KEY, id);
+  } catch {
+    /* nothing to do: the picker still works for this session */
+  }
 }
 
 function describe(error: unknown): string {
@@ -31,6 +63,8 @@ function describe(error: unknown): string {
 export function useChat(): UseChat {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [isStreaming, setStreaming] = useState(false);
+  const [models, setModels] = useState<ModelCatalog | null>(null);
+  const [modelId, setModelId] = useState<string | null>(storedModelIdFromStorage);
   const abortRef = useRef<AbortController | null>(null);
   /** Guards against a late response overwriting a newer selection. */
   const requestedIdRef = useRef<string | null>(null);
@@ -51,6 +85,40 @@ export function useChat(): UseChat {
       cancelled = true;
     };
   }, []);
+
+  /* ----------------------------- model catalogue --------------------------- */
+  // Fetched once: it only changes when the server's API keys change, which
+  // needs a restart anyway. The remembered choice is validated against what
+  // came back, so a model that was available last week (or was never valid)
+  // cannot leave the picker pointing at something the server will reject.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const catalog = await listModels();
+        if (cancelled) return;
+        setModels(catalog);
+        setModelId((current) => {
+          const usable = catalog.items.filter((m) => m.available).map((m) => m.id);
+          if (current && usable.includes(current)) return current;
+          return catalog.default ?? usable[0] ?? null;
+        });
+      } catch {
+        // A missing catalogue is not fatal: with no model named, the server
+        // answers on its own default. The picker just says it is unavailable.
+        if (!cancelled) setModels(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Remember the choice across reloads — a tester switching models wants it to
+  // stick. Per-browser only; the server never stores a preference.
+  useEffect(() => {
+    if (modelId) rememberModelId(modelId);
+  }, [modelId]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -84,7 +152,7 @@ export function useChat(): UseChat {
 
   /* -------------------------------- asking -------------------------------- */
   const runStream = useCallback(
-    async (conversationId: string, question: string) => {
+    async (conversationId: string, question: string, model: string | null) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -95,7 +163,12 @@ export function useChat(): UseChat {
       let failed = false;
 
       try {
-        for await (const event of api.streamAnswer(conversationId, question, controller.signal)) {
+        for await (const event of api.streamAnswer(
+          conversationId,
+          question,
+          model,
+          controller.signal,
+        )) {
           switch (event.type) {
             case 'start':
               turnId = event.start.turnId;
@@ -163,10 +236,10 @@ export function useChat(): UseChat {
         }
 
         dispatch({ type: 'questionSent', conversationId, question });
-        await runStream(conversationId, question);
+        await runStream(conversationId, question, modelId);
       })();
     },
-    [isStreaming, runStream, state.activeId],
+    [isStreaming, modelId, runStream, state.activeId],
   );
 
   const retry = useCallback(
@@ -192,10 +265,12 @@ export function useChat(): UseChat {
         }
         dispatch({ type: 'turnRemoved', conversationId: conversation.id, turnId });
         dispatch({ type: 'questionSent', conversationId: conversation.id, question });
-        await runStream(conversation.id, question);
+        // Retry uses the model selected *now*, which is the point of retrying
+        // after switching: the same question, a different model.
+        await runStream(conversation.id, question, modelId);
       })();
     },
-    [isStreaming, runStream, state],
+    [isStreaming, modelId, runStream, state],
   );
 
   /* ------------------------------- management ------------------------------ */
@@ -237,6 +312,9 @@ export function useChat(): UseChat {
     loadingList: state.loadingList,
     loadingConversation: state.loadingConversation && !activeConversation(state),
     listError: state.listError,
+    models,
+    modelId,
+    setModelId,
     send,
     stop: useCallback(() => abortRef.current?.abort(), []),
     retry,

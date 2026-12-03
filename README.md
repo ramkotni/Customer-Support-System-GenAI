@@ -17,6 +17,16 @@ It serves two surfaces from one FastAPI app:
 - **Commerce DB**: `_DB/ecommerce.db` (SQLite, 34 tables + 7 policy views) — built & seeded.
 - **Backend**: the FastAPI layer in `app/`.
 - **Frontend**: the React chat UI in `frontend/` — see `frontend/README.md`.
+- **Agent**: the harness in `app/agent/` — model gateway, 13 tools, ReAct loop,
+  context compaction, local-embedding policy retrieval.
+
+Documentation:
+
+| Document | What it covers |
+|---|---|
+| `docs/flow.md` | How one request travels browser → backend → agent → model → browser. **Start here.** |
+| `docs/agent-harness-draft.md` | Agent design, the decisions behind it, and measured results |
+| `docs/api-prioritization.md` | Why 27 endpoints became 12 tools |
 
 > The policy views in the DB (`v_refund_eligibility`, `v_delivery_status`, …)
 > encode the business rules once; the API reads them so the API and the KB can
@@ -128,6 +138,34 @@ endpoints: 404 for a conversation that doesn't exist, 403 for someone else's.
 Unlike the rest of the API, these responses are **camelCase**, because the only
 consumer is the TypeScript frontend. Input accepts either spelling.
 
+### Models (the UI's model picker)
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/models` | Selectable models and whether each can answer right now |
+
+Both ask endpoints take an optional **`model`** in the body — an id from this
+catalog, e.g. `{"content": "…", "model": "claude-haiku-5-5"}`. It is chosen per
+*message*, so the picker can change mid-conversation; omitting it uses
+`LLM_MODEL`.
+
+`GET /models` returns the **whole** catalog, not just the usable part, each row
+flagged `available` with an `unavailableReason` when it is not:
+
+```json
+{ "id": "gpt-4o", "label": "GPT-4o", "provider": "openai",
+  "available": false, "unavailableReason": "OPENAI_API_KEY is not set" }
+```
+
+The picker shows those rows greyed out rather than hiding them, so with only
+`ANTHROPIC_API_KEY` set you see the three Claude models selectable and the
+OpenAI ones listed with the reason — adding `OPENAI_API_KEY` to `.env` and
+restarting is all it takes to enable them. Naming an unavailable model is a
+422 (`model_unavailable`), never a silent fall back to the placeholder
+responder, whose canned reply would otherwise look like the model's own.
+
+`agentEnabled` is false when no key is set at all; the UI then says answers come
+from the placeholder.
+
 #### Data model
 ```
 Conversation (conv_…)        title derived from the first question
@@ -217,7 +255,44 @@ curl -s -X POST $K -H "Idempotency-Key: r-1" \
 
 ---
 
-## 5. Tests
+## 5. Agent setup (optional)
+
+The chat endpoints work with no setup — with no provider key configured they
+answer from a placeholder responder. To run the real agent:
+
+```bash
+# 1. A provider key. Either in .env or exported.
+echo 'ANTHROPIC_API_KEY=sk-ant-...' >> .env
+
+# 2. Build the policy index (once, and after editing _KB).
+#    Downloads a ~90MB embedding model on first run, then works offline.
+python -m app.agent.rag.ingest
+```
+
+`GET /health` stays green either way. Which responder is active depends only on
+whether a model is usable:
+
+| Provider key | Policy index | Behaviour |
+|---|---|---|
+| absent | — | Placeholder responder; everything else works |
+| present | absent | Real agent; policy retrieval falls back to lexical |
+| present | built | Real agent with hybrid (lexical + vector) retrieval |
+
+Notes:
+
+- The index lives in `var/chroma`, is gitignored, and is derived — delete it and
+  re-run the pipeline to rebuild. The pipeline is idempotent, so re-running it
+  only re-embeds articles whose text changed.
+- Embeddings run **locally** (`sentence-transformers/all-MiniLM-L6-v2`), so
+  policy retrieval needs no API key. The cost is dependency weight:
+  `sentence-transformers` pulls in torch, taking the virtualenv from ~144 MB to
+  ~1.2 GB. The agent dependency group is optional for that reason — install it
+  with `uv sync --group agent`.
+- Every agent run appends a readable trace to `logs/decision-log.md`
+  (gitignored): the question, the model, each tool call and observation,
+  compaction events, policies cited, and why the loop exited.
+
+## 6. Tests
 
 ```bash
 uv run pytest    # 36 tests: auth, ownership, pagination, all read paths,
@@ -230,7 +305,7 @@ seeded eval fixtures `ORD-100001..100011`.
 
 ---
 
-## 6. Docker
+## 7. Docker
 
 ```bash
 docker compose up --build        # http://localhost:8000/docs
@@ -240,7 +315,7 @@ Runs as a non-root user with a `/health` healthcheck.
 
 ---
 
-## 7. Portability (SQLite → PostgreSQL)
+## 8. Portability (SQLite → PostgreSQL)
 
 The code is DB-agnostic above the engine. Set
 `DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db` and add `asyncpg` to
@@ -249,7 +324,7 @@ The code is DB-agnostic above the engine. Set
 
 ---
 
-## 8. Project structure
+## 9. Project structure
 
 ```
 app/
@@ -261,13 +336,20 @@ app/
                chat_responder.py  <- PLACEHOLDER the agent replaces
                chat_stream.py     <- SSE transport for a chat turn
   api/         deps (DI, auth, ownership) + v1 routers
+  agent/       the Phase 3 agent
+    models.py    multi-provider model gateway
+    prompts/     system prompt (versioned) + compaction prompt
+    tools/       13 tools: 12 over the Tool APIs + hybrid policy retrieval
+    rag/         KB ingestion pipeline + local Chroma index
+    harness/     ReAct loop, scratchpad, compaction, budget, decision log
+    responder.py plugs into the chat endpoints
   main.py      app factory (middleware, exception handlers, routers)
 frontend/      React + TypeScript chat UI (see frontend/README.md)
 tests/         pytest (ASGI transport, per-test DB copy)
 Dockerfile, docker-compose.yml, pyproject.toml, .env.example
 ```
 
-## 9. Roadmap — Category 2 (next phase)
+## 10. Roadmap — the agent in production
 The agent orchestration layer (LangGraph, KB retrieval, tool calling, execution
 observability) consumes the Tool APIs above. **Not included here.**
 

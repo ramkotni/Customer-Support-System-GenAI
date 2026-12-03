@@ -44,3 +44,13 @@ export const SparkIcon = () => (
     <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
   </svg>
 );
+
+export const ModelIcon = () => (
+  <svg {...base} width={14} height={14}>
+    <path d="M12 3l7 4v10l-7 4-7-4V7l7-4zM5 7l7 4 7-4M12 11v10" />
+  </svg>
+);
+
+export const ChevronIcon = () => (
+  <svg {...base} width={13} height={13}><path d="M6 9l6 6 6-6" /></svg>
+);

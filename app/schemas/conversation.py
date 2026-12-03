@@ -103,9 +103,17 @@ class ConversationUpdate(_CamelModel):
 
 
 class MessageCreate(_CamelModel):
-    """A question from the customer."""
+    """A question from the customer, optionally naming the model to answer it.
+
+    ``model`` is per *message*, not per conversation: the picker in the UI can
+    change mid-thread, and the transcript carries over either way. Omitted (or
+    null) means the server's configured default — so an older client that knows
+    nothing about model selection keeps working unchanged.
+    """
     content: str = Field(..., min_length=1, max_length=4000,
                          examples=["Where is my order ORD-100001?"])
+    model: str | None = Field(None, examples=["claude-sonnet-5-5"],
+                              description="A model id from GET /models.")
 
     @field_validator("content")
     @classmethod

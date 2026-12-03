@@ -27,7 +27,9 @@ from app.db.session import get_sessionmaker
 logger = get_logger("app.db.migrations")
 
 # Note: SQLite requires one statement per execute() call.
-_STATEMENTS: tuple[str, ...] = (
+# Public because the test suite applies the same DDL to its database copy
+# (tests/conftest.py) — one definition, no drift.
+CHAT_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS conversations (
         conversation_id TEXT    PRIMARY KEY,
@@ -94,7 +96,7 @@ async def ensure_chat_schema() -> None:
     """Create the conversation tables if they are not already present."""
     maker = get_sessionmaker()
     async with maker() as session:
-        for statement in _STATEMENTS:
+        for statement in CHAT_SCHEMA_STATEMENTS:
             await session.execute(text(statement))
         await session.commit()
     logger.info("chat_schema_ready", extra={"tables": 3})

@@ -62,3 +62,32 @@ export interface ConversationSummary {
   updatedAt: string;
   turnCount: number;
 }
+
+/* ------------------------------ model picker ------------------------------ */
+
+/**
+ * One row in the model picker — mirrors `app/schemas/model.py`.
+ *
+ * Unavailable models are returned too, so the picker can show them greyed out
+ * with the reason ("OPENAI_API_KEY is not set") instead of hiding them. The
+ * operator then sees what adding a key would unlock.
+ */
+export interface ModelOption {
+  /** Sent back as `model` when asking a question. */
+  id: string;
+  label: string;
+  /** 'anthropic' | 'openai' | … — used to group the picker. */
+  provider: string;
+  contextWindow: number;
+  available: boolean;
+  /** Set when `available` is false. */
+  unavailableReason?: string | null;
+}
+
+export interface ModelCatalog {
+  items: ModelOption[];
+  /** Server default; null when that model is itself unavailable. */
+  default: string | null;
+  /** False when no model is usable — answers come from the placeholder. */
+  agentEnabled: boolean;
+}

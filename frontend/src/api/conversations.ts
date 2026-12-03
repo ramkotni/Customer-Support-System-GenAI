@@ -158,15 +158,20 @@ export type AnswerEvent =
  * This is the function the Phase 1 mock (`mock/agentClient.ts`) stood in for.
  * It now talks to `POST /conversations/{id}/messages/stream` and translates SSE
  * frames into the events the UI consumes.
+ *
+ * `model` is the id the user picked (see `api/models.ts`). Omitting it lets the
+ * server use its configured default, which is what happens before the
+ * catalogue has loaded.
  */
 export async function* streamAnswer(
   conversationId: string,
   question: string,
+  model?: string | null,
   signal?: AbortSignal,
 ): AsyncGenerator<AnswerEvent> {
   const response = await openEventStream(
     `/conversations/${conversationId}/messages/stream`,
-    { content: question },
+    model ? { content: question, model } : { content: question },
     signal,
   );
 

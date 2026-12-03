@@ -48,15 +48,40 @@ CurrentPrincipal = Annotated[Principal, Depends(get_principal)]
 
 
 # --------------------------- service factories ---------------------------
-def get_chat_responder() -> ChatResponder:
-    """The chat reply generator.
+def make_chat_responder(
+    model_id: str | None = None, conversation_id: str | None = None
+) -> ChatResponder:
+    """The chat reply generator, for one request.
 
-    PHASE 3: swap ``StubChatResponder`` for the agent harness here. It is the
-    only line that needs to change — the responder is a one-method protocol
-    (see app/services/chat_responder.py) and everything downstream, including
-    the SSE transport and the frontend, already consumes it.
+    The agent harness is used when a model is actually usable — i.e. a provider
+    API key is configured. With no key *and no model asked for*, the
+    placeholder responder answers instead, so the whole system stays runnable
+    and testable offline rather than failing at the first question.
+
+    A model the client *did* name is never silently swapped for the
+    placeholder: an unknown or unconfigured id is a 422 that says which, so
+    picking "GPT-4o" with no OpenAI key gives a clear answer instead of a
+    canned reply that looks like the model's own.
+
+    Both responders satisfy the same one-method protocol
+    (app/services/chat_responder.py), so nothing downstream — the SSE
+    transport, the frontend — can tell the difference.
     """
-    return StubChatResponder()
+    from app.agent import models
+
+    if model_id is None and not models.available_models():
+        return StubChatResponder()
+
+    models.resolve(model_id)  # 422 `unknown_model` / `model_unavailable`
+
+    from app.agent.responder import AgentResponder
+
+    return AgentResponder(model_id=model_id, conversation_id=conversation_id)
+
+
+def get_chat_responder() -> ChatResponder:
+    """Dependency form: a responder on the configured default model."""
+    return make_chat_responder()
 
 
 ChatResponderDep = Annotated[ChatResponder, Depends(get_chat_responder)]

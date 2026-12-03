@@ -62,6 +62,9 @@ export default function App() {
           onStop={chat.stop}
           isStreaming={chat.isStreaming}
           focusKey={chat.activeId ?? 'new'}
+          models={chat.models}
+          modelId={chat.modelId}
+          onModelChange={chat.setModelId}
         />
       </main>
     </div>

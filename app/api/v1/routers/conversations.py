@@ -22,7 +22,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import ChatResponderDep, ConversationSvc, CurrentPrincipal, ScopedCustomer
+from app.api.deps import (
+    ChatResponderDep,
+    ConversationSvc,
+    CurrentPrincipal,
+    ScopedCustomer,
+    make_chat_responder,
+)
 from app.core.exceptions import NotFoundError
 from app.core.pagination import PageParams, page_params, resolve_sort
 from app.core.security import ensure_owns_customer
@@ -36,6 +42,7 @@ from app.schemas.conversation import (
     MessageOut,
     TurnOut,
 )
+from app.services.chat_responder import ChatResponder
 from app.services.chat_stream import stream_turn
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -138,13 +145,38 @@ async def list_messages(
 
 # --------------------------------- asking ----------------------------------
 
+def _requested_responder(
+    body: MessageCreate, convo: dict
+) -> ChatResponder | None:
+    """A responder for the model this message names, or ``None`` for the default.
+
+    Returning ``None`` rather than always building one is deliberate: with no
+    model named, the caller keeps the responder it got from
+    ``get_chat_responder``, so that dependency remains the single place the
+    default is decided (and the single seam tests override).
+
+    The model is resolved *here*, before the turn is opened and before a
+    streaming response has started, so an unknown or unconfigured id is a plain
+    JSON 422 the client can show — not an SSE `error` frame arriving after a
+    half-turn has already been written to the transcript.
+    """
+    if not body.model:
+        return None
+    return make_chat_responder(body.model, convo["conversation_id"])
+
+
+
 @router.post("/{conversation_id}/messages", response_model=TurnOut,
              status_code=status.HTTP_201_CREATED,
              summary="Ask a question and wait for the complete answer")
 async def create_message(
     convo: OwnedConversation, body: MessageCreate, svc: ConversationSvc
 ) -> TurnOut:
-    return await svc.ask(convo["conversation_id"], body.content)
+    return await svc.ask(
+        convo["conversation_id"],
+        body.content,
+        responder=_requested_responder(body, convo),
+    )
 
 
 @router.post(
@@ -168,7 +200,7 @@ async def stream_message(
         stream_turn(
             conversation_id=convo["conversation_id"],
             question=body.content,
-            responder=responder,
+            responder=_requested_responder(body, convo) or responder,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

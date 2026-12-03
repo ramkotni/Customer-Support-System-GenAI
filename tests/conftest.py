@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,7 @@ async def client(tmp_path):
 
     db_copy = tmp_path / "test.db"
     shutil.copy(SOURCE_DB, db_copy)
+    _prepare_chat_tables(db_copy)
     settings.database_url = f"sqlite+aiosqlite:///{db_copy}"
     await dispose_engine()  # force a fresh engine bound to the copy
 
@@ -61,6 +63,35 @@ async def client(tmp_path):
         yield c
 
     await dispose_engine()
+
+
+def _prepare_chat_tables(db_path: Path) -> None:
+    """Give the test DB copy an empty, present conversation schema.
+
+    Two problems this solves, both of which produced real failures:
+
+    * The conversation tables are owned by the API, not by `_DB/schema.sql`, so
+      a freshly rebuilt commerce DB does not have them. Relying on the app's
+      startup hook to create them makes the suite depend on something the ASGI
+      test transport may not run, and on whatever a previous run happened to
+      leave behind.
+    * Real chats accumulate in the dev database as soon as anyone uses the UI,
+      so tests asserting on counts ("this customer has 2 conversations") would
+      fail for reasons unrelated to the code.
+
+    Applying the app's own DDL (one definition, imported) and then emptying the
+    tables makes every test start from a known, empty transcript.
+    """
+    from app.db.migrations import CHAT_SCHEMA_STATEMENTS
+
+    with sqlite3.connect(db_path) as con:
+        for statement in CHAT_SCHEMA_STATEMENTS:
+            con.execute(statement)
+        # Child rows first: this connection has no foreign-key pragma, so
+        # cascades do not fire here.
+        for table in ("conversation_messages", "conversation_turns", "conversations"):
+            con.execute(f"DELETE FROM {table}")
+        con.commit()
 
 
 # Convenience header builders.

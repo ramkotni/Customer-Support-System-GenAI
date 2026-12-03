@@ -18,6 +18,9 @@ class Settings(BaseSettings):
 
     # App
     app_name: str = "Customer Support API"
+    # Substituted into the agent's system prompt. `_KB/` carries the same
+    # {{STORE_NAME}} placeholder, still unresolved there.
+    store_name: str = "Northwind Goods"
     env: str = "development"
     debug: bool = True
     log_level: str = "INFO"
@@ -47,11 +50,27 @@ class Settings(BaseSettings):
     circuit_breaker_fail_threshold: int = 5
     circuit_breaker_reset_seconds: float = 30.0
 
-    # Agent / LLM
+    # Local embedding model for policy retrieval. Runs on this machine via
+    # sentence-transformers — no API key, no network after the first download.
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+
+    # Base URL the agent's tools call. The agent is an ordinary HTTP client of
+    # the Tool APIs, so auth, ownership checks and policy gates all apply to it.
+    agent_api_base_url: str = "http://127.0.0.1:8000"
+
+    # Agent / LLM — provider credentials. Either set them here (via .env) or
+    # export them; app/agent/models.py reads settings first, then the
+    # environment.
     anthropic_api_key: str = ""
+    openai_api_key: str = ""
+    # Default model when the request does not name one. Must be an id in
+    # app/agent/models.py CATALOG.
     llm_model: str = "claude-sonnet-5-5"
-    llm_max_tokens: int = 1024
-    agent_max_steps: int = 8
+    # Output cap per call. Needs room for a reply *plus* tool-call arguments —
+    # 1024 can truncate a turn mid-tool-call.
+    llm_max_tokens: int = 4096
+    # ReAct loop iteration cap (docs/agent-harness-draft.md §7).
+    agent_max_steps: int = 10
     agent_refund_approval_limit_cents: int = 10000  # $100.00
 
     # Paths (not overridable via env; derived)

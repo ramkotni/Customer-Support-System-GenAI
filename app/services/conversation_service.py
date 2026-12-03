@@ -166,8 +166,18 @@ class ConversationService:
         await self.repo.touch(conversation_id)
 
     # -------------------------------- asking --------------------------------
-    async def ask(self, conversation_id: str, question: str) -> TurnOut:
-        """Non-streaming ask: run the responder to completion, return the turn."""
+    async def ask(
+        self,
+        conversation_id: str,
+        question: str,
+        responder: ChatResponder | None = None,
+    ) -> TurnOut:
+        """Non-streaming ask: run the responder to completion, return the turn.
+
+        ``responder`` overrides the one this service was built with, which is
+        how a per-message model choice reaches the harness.
+        """
+        responder = responder or self.responder
         convo = await self.require(conversation_id)
         turn_id, human_id, ai_id = await self.open_turn(convo, question)
 
@@ -176,7 +186,7 @@ class ConversationService:
         history = await self.build_history(conversation_id, exclude_turn_id=turn_id)
 
         try:
-            async for chunk in self.responder.respond(
+            async for chunk in responder.respond(
                 question=question, history=history, customer_id=convo["customer_id"]
             ):
                 if chunk.text:

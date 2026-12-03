@@ -38,3 +38,9 @@ _DB/ecommerce.db
 .idea/
 .DS_Store
 Thumbs.db
+
+# ---- Agent decision log (dev artefact) ----
+logs/
+
+# ---- Derived data (rebuild with: python -m app.agent.rag.ingest) ----
+var/

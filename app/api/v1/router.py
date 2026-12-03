@@ -13,6 +13,7 @@ from app.api.v1.routers import (
     actions,
     conversations,
     customers,
+    models,
     orders,
     products,
     tickets,
@@ -25,3 +26,4 @@ api_router.include_router(actions.router)
 api_router.include_router(products.router)
 api_router.include_router(tickets.router)
 api_router.include_router(conversations.router)
+api_router.include_router(models.router)

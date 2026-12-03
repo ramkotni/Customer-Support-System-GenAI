@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SendIcon, StopIcon } from './Icons';
+import { ModelPicker } from './ModelPicker';
+import type { ModelCatalog } from '../types';
 
 interface Props {
   onSend: (text: string) => void;
@@ -7,11 +9,23 @@ interface Props {
   isStreaming: boolean;
   /** Re-focus when the active conversation changes. */
   focusKey: string;
+  /** Model picker state (see `state/useChat.ts`). */
+  models: ModelCatalog | null;
+  modelId: string | null;
+  onModelChange: (id: string) => void;
 }
 
 const MAX_ROWS_PX = 200;
 
-export function PromptBar({ onSend, onStop, isStreaming, focusKey }: Props) {
+export function PromptBar({
+  onSend,
+  onStop,
+  isStreaming,
+  focusKey,
+  models,
+  modelId,
+  onModelChange,
+}: Props) {
   const [value, setValue] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -59,8 +73,25 @@ export function PromptBar({ onSend, onStop, isStreaming, focusKey }: Props) {
           }}
         />
 
+        {/* The model is chosen next to the question it will answer, and locked
+            while that answer streams — switching mid-turn would misdescribe
+            the reply already on screen. */}
+        <div className="promptbar__tools">
+          <ModelPicker
+            catalog={models}
+            value={modelId}
+            onChange={onModelChange}
+            disabled={isStreaming}
+          />
+        </div>
+
         {isStreaming ? (
-          <button className="promptbar__btn promptbar__btn--stop" type="button" onClick={onStop} aria-label="Stop generating">
+          <button
+            className="promptbar__btn promptbar__btn--stop"
+            type="button"
+            onClick={onStop}
+            aria-label="Stop generating"
+          >
             <StopIcon />
           </button>
         ) : (
@@ -76,8 +107,10 @@ export function PromptBar({ onSend, onStop, isStreaming, focusKey }: Props) {
       </form>
 
       <p className="promptbar__hint">
-        Enter to send · Shift+Enter for a new line · answers come from a placeholder
-        responder until the agent ships
+        Enter to send · Shift+Enter for a new line
+        {models && !models.agentEnabled
+          ? ' · no provider key is set, so answers come from a placeholder responder'
+          : ''}
       </p>
     </div>
   );
