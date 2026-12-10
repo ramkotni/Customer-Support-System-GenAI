@@ -29,6 +29,7 @@ from eval import config  # noqa: F401  — sets env vars before the app is impor
 
 import httpx
 from langchain_core.tools import BaseTool, StructuredTool
+from langsmith import traceable
 
 from app.agent import responder as responder_module
 from app.agent.harness import decision_log
@@ -41,6 +42,10 @@ from app.services.chat_responder import ContextMessage
 # Eval runs get their own decision log, so they don't flood the dev one and can
 # be read on their own.
 decision_log.DECISION_LOG_PATH = config.DECISION_LOG
+
+
+class AgentRunError(RuntimeError):
+    """The run produced no agent behaviour to grade."""
 
 
 def build_pristine_db() -> None:
@@ -106,6 +111,9 @@ def _inject_failure(tool_name: str | None):
 def make_target(model_id: str | None = None) -> Callable[[dict], Awaitable[dict]]:
     """Return the async function LangSmith calls once per example."""
 
+    # Named so each case's trace in LangSmith reads "support-agent", not the
+    # SDK's default "AsyncTarget". Model calls and tool calls nest under it.
+    @traceable(name="support-agent", run_type="chain")
     async def target(inputs: dict) -> dict:
         await _reset_run_db()
 
@@ -131,6 +139,14 @@ def make_target(model_id: str | None = None) -> Callable[[dict], Awaitable[dict]
                     parts.append(chunk.text)
 
         pad = agent.last_scratchpad
+        if pad.exit_reason == "harness_error":
+            # The agent never got to work (model unreachable, bad key, no
+            # credit). Raising makes this an *errored* run in LangSmith and in
+            # --local mode, rather than a run that scores 0 for "missing tools"
+            # and looks like the agent's fault.
+            raise AgentRunError(
+                "The agent could not call its model (check the API key, credit balance "
+                "and network). The full error is in the log above.")
         return {
             "answer": "".join(parts),
             "trajectory": [

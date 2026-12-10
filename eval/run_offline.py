@@ -54,7 +54,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def evaluators_for(args) -> list:
     judges = [] if args.no_judges else build_judges(args.judge_model)
-    return [*TRAJECTORY_EVALUATORS, *judges]
+    return [_skip_failed_runs(ev) for ev in (*TRAJECTORY_EVALUATORS, *judges)]
+
+
+def _skip_failed_runs(evaluator):
+    """Don't grade a run that produced no outputs (the agent errored): a score
+    of 0 there would blame the agent for an outage."""
+    async def guarded(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+        if not outputs or "trajectory" not in outputs:
+            return {"key": evaluator.__name__, "score": None,
+                    "comment": "skipped: the agent run failed"}
+        result = evaluator(inputs=inputs, outputs=outputs, reference_outputs=reference_outputs)
+        return await result if inspect.isawaitable(result) else result
+
+    guarded.__name__ = evaluator.__name__
+    return guarded
 
 
 # ---------------------------------------------------------------- local -----
@@ -121,12 +135,6 @@ async def _run_case(target, evaluators, case: dict, label: str) -> dict:
     except Exception as exc:
         return {"case_id": label, "error": f"agent: {_short(exc)}", "scores": {}}
 
-    # The harness turns its own failures (model unreachable, no credit) into a
-    # canned apology. Grading that would score the error message, not the agent.
-    if outputs.get("exit_reason") == "harness_error":
-        return {"case_id": label, "error": "agent harness error (see eval/.cache/decision-log.md)",
-                "outputs": outputs, "scores": {}}
-
     # Evaluators are independent of each other, so grade concurrently.
     batches = await asyncio.gather(
         *(_call(ev, case["inputs"], outputs, case["outputs"]) for ev in evaluators))
@@ -182,9 +190,14 @@ async def run_langsmith(cases: list[dict], args, model_id: str) -> list[dict]:
 
     rows = []
     async for row in results:
+        case_id = (row["example"].metadata or {}).get("case_id", "?")
+        if row["run"].error:
+            rows.append({"case_id": case_id, "error": row["run"].error.strip().splitlines()[-1][:300],
+                         "scores": {}})
+            continue
         scores = {r.key: (r.score, r.comment) for r in row["evaluation_results"]["results"]}
-        rows.append({"case_id": (row["example"].metadata or {}).get("case_id", "?"),
-                     "answer": (row["run"].outputs or {}).get("answer"), "scores": scores})
+        rows.append({"case_id": case_id, "answer": (row["run"].outputs or {}).get("answer"),
+                     "scores": scores})
     print(f"\nLangSmith experiment: {results.experiment_name}")
     return rows
 
@@ -211,6 +224,10 @@ def main(argv: list[str] | None = None) -> None:
           f"{'' if args.no_judges else f', judged by {args.judge_model}'} …", flush=True)
 
     if args.local:
+        # --local means "no LangSmith": with LANGSMITH_TRACING=true in .env,
+        # LangChain would otherwise still send every model and tool call to
+        # the LANGSMITH_PROJECT tracing project.
+        os.environ["LANGSMITH_TRACING"] = "false"
         path = report_path(args)
         rows = asyncio.run(run_local(cases, args, path))
     else:
