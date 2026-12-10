@@ -31,6 +31,10 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",
 ]
+eval = [
+    "langsmith>=0.16.4",
+    "openevals>=0.2.6",
+]
 
 # NOTE: Category 2 (the LangGraph agent) is a later phase; its deps
 # (langgraph, langchain-anthropic, ...) will be added then.

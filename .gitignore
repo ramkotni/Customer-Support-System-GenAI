@@ -44,3 +44,6 @@ logs/
 
 # ---- Derived data (rebuild with: python -m app.agent.rag.ingest) ----
 var/
+
+# Evaluation artefacts (fresh eval DB, run copies, eval decision log, local reports)
+eval/.cache/

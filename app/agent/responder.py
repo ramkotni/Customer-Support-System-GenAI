@@ -54,6 +54,10 @@ class AgentResponder:
         self._conversation_id = conversation_id
         self._http_transport = http_transport
         self._base_url = base_url
+        #: The most recent run's working notes — every tool call, its arguments
+        #: and observation. Read by the evaluation harness (`eval/target.py`)
+        #: to score the agent's trajectory, not only its final answer.
+        self.last_scratchpad: Scratchpad | None = None
 
     async def respond(
         self,
@@ -69,6 +73,7 @@ class AgentResponder:
             model_id=spec.id,
             question=question,
         )
+        self.last_scratchpad = pad
 
         client = ToolAPIClient(
             customer_id,

@@ -670,6 +670,10 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
 ]
+eval = [
+    { name = "langsmith" },
+    { name = "openevals" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -695,6 +699,10 @@ dev = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=0.23" },
+]
+eval = [
+    { name = "langsmith", specifier = ">=0.16.4" },
+    { name = "openevals", specifier = ">=0.2.6" },
 ]
 
 [[package]]
@@ -2614,6 +2622,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/fa/2c/30b6c0bd65fc6626428ed4a0d7a8638747f6fec99d9454b432d55cea870c/openai-3.62.0.tar.gz", hash = "sha256:1d694949f52bd0283ceca2fe1ed94f4f9b570d29f48dd066e61314f523ba56fe", size = 2404172, upload-time = "2026-12-01T22:57:46.751Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4a/d7/41ace87c74b8fbb18342c516da3bbcf0fd7f6051a2707fc3f1adcc0a06ff/openai-3.62.0-py3-none-any.whl", hash = "sha256:000166b58f08593bafde74f7d0359e64fe66bc8001584a78fff486d8873e0d58", size = 2482541, upload-time = "2026-12-01T22:57:44.769Z" },
+]
+
+[[package]]
+name = "openevals"
+version = "0.2.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "langchain" },
+    { name = "langchain-core" },
+    { name = "langchain-openai" },
+    { name = "langsmith" },
+    { name = "rich" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bc/9e/6e37d736e95b7f107dc69a005bbfe98455b93e44991f453241cb661b208a/openevals-0.2.6.tar.gz", hash = "sha256:5cdbc2a2f0797ba29e251e425ca68d274bc843544f13be948c691642c861c819", size = 149127, upload-time = "2026-12-06T00:56:12.567Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e1/b0/1380f18ebcf2d154fc02132745d5d48a5470076de0b43eddd5bb72f7e11d/openevals-0.2.6-py3-none-any.whl", hash = "sha256:15fc029c50298a8bca976b4b61f955ffb4ce74dd8b923f32c51d5fdf61fd560a", size = 112817, upload-time = "2026-12-06T00:56:11.258Z" },
 ]
 
 [[package]]
